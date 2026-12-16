@@ -227,12 +227,18 @@ jobs:
             exit 1
           fi
 
-          unzip -q "$ZIP_NAME" || {
-            status=$?
-            if [ "$status" -ne 1 ]; then
-              exit "$status"
-            fi
-          }
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            export ZIP_NAME
+            powershell -NoProfile -Command \
+              'Expand-Archive -LiteralPath $env:ZIP_NAME -DestinationPath . -Force'
+          else
+            unzip -q "$ZIP_NAME" || {
+              status=$?
+              if [ "$status" -ne 1 ]; then
+                exit "$status"
+              fi
+            }
+          fi
 
       - name: Run remote desktop
         env:
