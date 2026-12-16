@@ -182,11 +182,15 @@ jobs:
           TAG="$(gh release view \
             --repo "$GITHUB_REPOSITORY" \
             --json tagName \
-            --jq .tagName 2>/dev/null \
-          || gh release view \
-            --repo "kingdudely/os-in-browser" \
-            --json tagName \
-            --jq .tagName)"
+            --jq .tagName)" || {
+            echo "::error::No published release could be resolved for ${GITHUB_REPOSITORY}. Create a release with the Build workflow first."
+            exit 1
+          }
+
+          if [[ -z "$TAG" || "$TAG" == "null" ]]; then
+            echo "::error::The latest release for ${GITHUB_REPOSITORY} has no tag."
+            exit 1
+          fi
 
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
@@ -212,9 +216,6 @@ jobs:
 
           gh release download "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
-            --pattern "$ZIP_NAME" \
-          || gh release download "$RELEASE_TAG" \
-            --repo "kingdudely/os-in-browser" \
             --pattern "$ZIP_NAME"
 
           unzip -q "$ZIP_NAME" || {
