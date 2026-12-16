@@ -3,6 +3,7 @@ import codeMap from "./code-map.json" with { type: "json" };
 const sharedBytes = new Uint8Array(13);
 const sharedView = new DataView(sharedBytes.buffer);
 const screenshare = document.getElementById("screenshare");
+const clientCursor = document.getElementById("client-cursor");
 let pointerMovementChannel, pointerClickChannel, keyboardTypeChannel, pointerScrollChannel, clipboardSyncChannel;
 let lastClipboardValue;
 
@@ -189,18 +190,26 @@ if ("onclipboardchange" in navigator.clipboard) {
 } */
 
 function onPointerMove(event) {
+	clientCursor.hidden = false;
+	clientCursor.style.transform = `translate(${event.clientX}px, ${event.clientY}px)`;
+
 	if (pointerMovementChannel?.readyState !== "open") return;
 	event.preventDefault();
 
-	sharedView.setUint8(0, document.pointerLockElement ? 1 : 0);
-	if (document.pointerLockElement) {
-		sharedView.setInt32(1, event.movementX, true);
-		sharedView.setInt32(5, event.movementY, true);
-	} else {
-		sharedView.setUint32(1, event.clientX, true);
-		sharedView.setUint32(5, event.clientY, true);
-	}
-	
+	// Map the pointer to the captured desktop's coordinates. Pointer lock is
+	// intentionally not used, so the client cursor works in a normal window.
+	const rect = screenshare.getBoundingClientRect();
+	const desktopWidth = screenshare.videoWidth || rect.width;
+	const desktopHeight = screenshare.videoHeight || rect.height;
+	const scale = Math.min(rect.width / desktopWidth, rect.height / desktopHeight);
+	const offsetX = rect.left + (rect.width - desktopWidth * scale) / 2;
+	const offsetY = rect.top + (rect.height - desktopHeight * scale) / 2;
+	const desktopX = Math.max(0, Math.min(desktopWidth - 1, Math.floor((event.clientX - offsetX) / scale)));
+	const desktopY = Math.max(0, Math.min(desktopHeight - 1, Math.floor((event.clientY - offsetY) / scale)));
+
+	sharedView.setUint8(0, 0);
+	sharedView.setUint32(1, desktopX, true);
+	sharedView.setUint32(5, desktopY, true);
 	pointerMovementChannel.send(sharedBytes.subarray(0, 9));
 }
 
@@ -259,48 +268,10 @@ function onScroll(event) {
 	pointerScrollChannel.send(sharedBytes.subarray(0, 13));
 }
 
-async function requestUntilSupported(element, methodName, optionsList) {
-	const method = element[methodName]?.bind(element);
-	if (typeof(method) !== "function") return;
-
-	for (const options of optionsList) {
-		try {
-			return await method(options || {});
-		} catch (error) {
-			if (error.name === "NotSupportedError") {
-				continue;
-			} else {
-				throw error;
-			}
-		}
-	}
-}
-
 async function triggerImmersiveMode() {
 	if (!document.hasFocus()) return;
 
-	syncClipboard(); // maybe add check to see if they have onclipboardchange or not?
-
-	if (!document.pointerLockElement && "requestPointerLock" in Element.prototype) {
-		await requestUntilSupported(document.documentElement, "requestPointerLock", [
-			{ unadjustedMovement: true },
-			{}
-		])
-	}
-
-	if (document.fullscreenEnabled && !document.fullscreenElement && "requestFullscreen" in Element.prototype) {
-		await requestUntilSupported(document.documentElement, "requestFullscreen", [
-			{
-				navigationUI: "hide",
-				keyboardLock: "browser"
-			},
-			{
-				navigationUI: "hide"
-			},
-			{}
-		])
-	}
-
+	syncClipboard();
 	await screenshare.play();
 }
 
