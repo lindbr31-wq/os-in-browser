@@ -221,6 +221,12 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --pattern "$ZIP_PATTERN"
 
+          ZIP_NAME="$(find . -maxdepth 1 -type f -name "$ZIP_PATTERN" -print -quit)"
+          if [[ -z "$ZIP_NAME" ]]; then
+            echo "::error::No release asset matching ${ZIP_PATTERN} was downloaded for ${RELEASE_TAG}."
+            exit 1
+          fi
+
           unzip -q "$ZIP_NAME" || {
             status=$?
             if [ "$status" -ne 1 ]; then
