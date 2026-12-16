@@ -2,7 +2,7 @@ const nativeApis = require("native-apis");
 const { clipboard } = require("electron"); // navigator.clipboard requires document focus, and electron 44.0.0 removed the clipboard module in the renderer. Really gotta put clipboard read and write in native-apis module instead. . .
 
 const stream = await navigator.mediaDevices.getDisplayMedia({
-	video: true,
+	video: { cursor: "never" },
 	audio: { // true
 		suppressLocalAudioPlayback: false
 	}

@@ -22,16 +22,6 @@ if (typeof(navigator.wakeLock?.request) === "function") {
 	});
 }
 
-if (typeof(navigator.keyboard?.lock) === "function") {
-	document.addEventListener('fullscreenchange', () => {
-		if (document.fullscreenElement) {
-			navigator.keyboard.lock(); // await
-		} else {
-			navigator.keyboard.unlock();
-		}
-	});
-}
-
 const websocketUrl = new URL(location);
 websocketUrl.protocol = "wss:";
 new ClientPeer(websocketUrl);
