@@ -198,25 +198,28 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
-          VERSION="${RELEASE_TAG#v}"
-
           case "$RUNNER_OS" in
             Linux)
-              ZIP_NAME="os-in-browser-linux-x64-${VERSION}.zip"
+              ZIP_PATTERN="os-in-browser-linux-x64-*.zip"
               ;;
 
             Windows)
-              ZIP_NAME="os-in-browser-win32-x64-${VERSION}.zip"
+              ZIP_PATTERN="os-in-browser-win32-x64-*.zip"
               ;;
 
             macOS)
-              ZIP_NAME="os-in-browser-darwin-arm64-${VERSION}.zip"
+              ZIP_PATTERN="os-in-browser-darwin-arm64-*.zip"
+              ;;
+
+            *)
+              echo "::error::Unsupported runner OS: ${RUNNER_OS}"
+              exit 1
               ;;
           esac
 
           gh release download "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
-            --pattern "$ZIP_NAME"
+            --pattern "$ZIP_PATTERN"
 
           unzip -q "$ZIP_NAME" || {
             status=$?
