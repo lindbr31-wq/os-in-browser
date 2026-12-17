@@ -166,16 +166,12 @@ export default class ClientPeer extends RTCPeerConnection {
 	}
 
 	static #OnTrack(event) {
-		// Prefer the newest decoded frames over accumulated buffering. This is a
-		// live desktop, so a slightly dropped frame is better than seconds of lag.
-		try {
-			event.receiver.jitterBufferTarget = 0;
-			event.receiver.playoutDelayHint = 0;
-		} catch (error) {
-			console.warn("Could not set low-latency video playback:", error);
-		}
-
-		screenshare.srcObject = event.streams[0];
+		// Attach the incoming stream immediately; playback buffering hints vary
+		// across browser versions and must not prevent the video from rendering.
+		screenshare.srcObject = event.streams[0] ?? new MediaStream([event.track]);
+		screenshare.play().catch((error) => {
+			console.warn("Video autoplay is waiting for user interaction:", error);
+		});
 	}
 
 	static #SetRemoteControlMode(isInRemoteControlMode) {

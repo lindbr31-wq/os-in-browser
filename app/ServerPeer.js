@@ -63,20 +63,8 @@ export default class ServerPeer extends RTCPeerConnection {
 		this.#initializeDataChannels();
 
 		tracks.forEach((track) => {
-			const sender = this.addTrack(track, stream);
-			if (track.kind === "video") {
-				track.contentHint = "motion";
-				const parameters = sender.getParameters();
-				parameters.degradationPreference = "maintain-framerate";
-				for (const encoding of parameters.encodings) {
-					// Keep the live desktop stream from building a large send queue.
-					encoding.maxBitrate = 6_000_000;
-					encoding.maxFramerate = 60;
-				}
-				sender.setParameters(parameters).catch((error) => {
-					console.warn("Could not set low-latency video parameters:", error);
-				});
-			}
+			if (track.kind === "video") track.contentHint = "motion";
+			this.addTrack(track, stream);
 		});
 	}
 
