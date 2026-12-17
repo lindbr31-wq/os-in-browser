@@ -13,8 +13,9 @@ html, body, #screenshare {
 } 
 
 #screenshare {
-	object-fit: contain;
-	/* image-rendering: pixelated; */
+	width: 100%;
+	height: 100%;
+	object-fit: fill;
 	contain: strict;
 	touch-action: none;
 	cursor: none;
