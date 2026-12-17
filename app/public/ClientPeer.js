@@ -166,9 +166,12 @@ export default class ClientPeer extends RTCPeerConnection {
 	}
 
 	static #OnTrack(event) {
-		// Attach the incoming stream immediately; playback buffering hints vary
-		// across browser versions and must not prevent the video from rendering.
+		// Keep receiver-side buffering as small as the browser allows for a live
+		// desktop. Apply hints only after attaching the stream, so unsupported
+		// hints can never prevent video from appearing.
 		screenshare.srcObject = event.streams[0] ?? new MediaStream([event.track]);
+		try { event.receiver.jitterBufferTarget = 0; } catch {}
+		try { event.receiver.playoutDelayHint = 0; } catch {}
 		screenshare.play().catch((error) => {
 			console.warn("Video autoplay is waiting for user interaction:", error);
 		});
@@ -182,6 +185,7 @@ export default class ClientPeer extends RTCPeerConnection {
 window.addEventListener("onpointerrawupdate" in window ? "pointerrawupdate" : "pointermove", onPointerMove);
 window.addEventListener("pointerdown", onPointerDown);
 window.addEventListener("pointerup", onPointerUp);
+window.addEventListener("contextmenu", (event) => event.preventDefault());
 window.addEventListener("blur", releaseHeldInputs);
 window.addEventListener("pagehide", releaseHeldInputs);
 window.addEventListener("visibilitychange", () => {
@@ -208,16 +212,15 @@ function onPointerMove(event) {
 	if (pointerMovementChannel?.readyState !== "open") return;
 	event.preventDefault();
 
-	// Map the pointer to the captured desktop's coordinates. Pointer lock is
-	// intentionally not used, so the client cursor works in a normal window.
+	// The video is stretched to the full browser viewport, so map the pointer
+	// proportionally to the actual captured frame (including after resize).
 	const rect = screenshare.getBoundingClientRect();
 	const desktopWidth = screenshare.videoWidth || rect.width;
 	const desktopHeight = screenshare.videoHeight || rect.height;
-	const scale = Math.min(rect.width / desktopWidth, rect.height / desktopHeight);
-	const offsetX = rect.left + (rect.width - desktopWidth * scale) / 2;
-	const offsetY = rect.top + (rect.height - desktopHeight * scale) / 2;
-	const desktopX = Math.max(0, Math.min(desktopWidth - 1, Math.floor((event.clientX - offsetX) / scale)));
-	const desktopY = Math.max(0, Math.min(desktopHeight - 1, Math.floor((event.clientY - offsetY) / scale)));
+	const desktopX = Math.max(0, Math.min(desktopWidth - 1,
+		Math.floor((event.clientX - rect.left) / rect.width * desktopWidth)));
+	const desktopY = Math.max(0, Math.min(desktopHeight - 1,
+		Math.floor((event.clientY - rect.top) / rect.height * desktopHeight)));
 
 	sharedView.setUint8(0, 0);
 	sharedView.setUint32(1, desktopX, true);

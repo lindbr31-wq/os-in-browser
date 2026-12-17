@@ -73,9 +73,10 @@ export default class ServerPeer extends RTCPeerConnection {
 
 			track.contentHint = "detail";
 			const parameters = sender.getParameters();
+			parameters.degradationPreference = "maintain-resolution";
 			for (const encoding of parameters.encodings) {
-				// A higher ceiling preserves readable text and fine desktop detail.
-				encoding.maxBitrate = 15_000_000;
+				// Bound the send queue while keeping enough bitrate for crisp text.
+				encoding.maxBitrate = 8_000_000;
 			}
 			sender.setParameters(parameters).catch((error) => {
 				console.warn("Could not set high-quality video parameters:", error);
