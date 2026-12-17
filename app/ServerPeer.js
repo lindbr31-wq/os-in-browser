@@ -2,7 +2,12 @@ const nativeApis = require("native-apis");
 const { clipboard } = require("electron"); // navigator.clipboard requires document focus, and electron 44.0.0 removed the clipboard module in the renderer. Really gotta put clipboard read and write in native-apis module instead. . .
 
 const stream = await navigator.mediaDevices.getDisplayMedia({
-	video: { cursor: "never" },
+	video: {
+		cursor: "never",
+		width: { ideal: 1920 },
+		height: { ideal: 1080 },
+		frameRate: { ideal: 30 }
+	},
 	audio: { // true
 		suppressLocalAudioPlayback: false
 	}
@@ -63,8 +68,18 @@ export default class ServerPeer extends RTCPeerConnection {
 		this.#initializeDataChannels();
 
 		tracks.forEach((track) => {
-			if (track.kind === "video") track.contentHint = "motion";
-			this.addTrack(track, stream);
+			const sender = this.addTrack(track, stream);
+			if (track.kind !== "video") return;
+
+			track.contentHint = "detail";
+			const parameters = sender.getParameters();
+			for (const encoding of parameters.encodings) {
+				// A higher ceiling preserves readable text and fine desktop detail.
+				encoding.maxBitrate = 15_000_000;
+			}
+			sender.setParameters(parameters).catch((error) => {
+				console.warn("Could not set high-quality video parameters:", error);
+			});
 		});
 	}
 
