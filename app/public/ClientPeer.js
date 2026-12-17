@@ -202,7 +202,8 @@ if ("onclipboardchange" in navigator.clipboard) {
 
 function onPointerMove(event) {
 	clientCursor.hidden = false;
-	clientCursor.style.transform = `translate(${event.clientX}px, ${event.clientY}px)`;
+	// The SVG arrow's hotspot is at roughly (3px, 2px), not its top-left.
+	clientCursor.style.transform = `translate(${event.clientX - 3}px, ${event.clientY - 2}px)`;
 
 	if (pointerMovementChannel?.readyState !== "open") return;
 	event.preventDefault();
