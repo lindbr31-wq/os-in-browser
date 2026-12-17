@@ -6,6 +6,8 @@ const screenshare = document.getElementById("screenshare");
 const clientCursor = document.getElementById("client-cursor");
 let pointerMovementChannel, pointerClickChannel, keyboardTypeChannel, pointerScrollChannel, clipboardSyncChannel;
 let lastClipboardValue;
+const heldButtons = new Set();
+const heldKeys = new Set();
 
 export default class ClientPeer extends RTCPeerConnection {
 	static #Init = {
@@ -164,8 +166,16 @@ export default class ClientPeer extends RTCPeerConnection {
 	}
 
 	static #OnTrack(event) {
+		// Prefer the newest decoded frames over accumulated buffering. This is a
+		// live desktop, so a slightly dropped frame is better than seconds of lag.
+		try {
+			event.receiver.jitterBufferTarget = 0;
+			event.receiver.playoutDelayHint = 0;
+		} catch (error) {
+			console.warn("Could not set low-latency video playback:", error);
+		}
+
 		screenshare.srcObject = event.streams[0];
-		// screenshare.play().catch(console.error);
 	}
 
 	static #SetRemoteControlMode(isInRemoteControlMode) {
@@ -176,6 +186,11 @@ export default class ClientPeer extends RTCPeerConnection {
 window.addEventListener("onpointerrawupdate" in window ? "pointerrawupdate" : "pointermove", onPointerMove);
 window.addEventListener("pointerdown", onPointerDown);
 window.addEventListener("pointerup", onPointerUp);
+window.addEventListener("blur", releaseHeldInputs);
+window.addEventListener("pagehide", releaseHeldInputs);
+window.addEventListener("visibilitychange", () => {
+	if (document.hidden) releaseHeldInputs();
+});
 
 window.addEventListener("keydown", onKeyDown); // Could do tabindex=0 but then they can just press tab again - also, this is more reliable, and screenshare is basically the whole screen anyways.
 window.addEventListener("keyup", onKeyUp);
@@ -235,6 +250,9 @@ function onPointerButtonEvent(isDown, event) {
 
 	if (isDown) triggerImmersiveMode();
 
+	if (isDown) heldButtons.add(event.button);
+	else heldButtons.delete(event.button);
+
 	sharedView.setUint8(0, isDown ? 1 : 0); // isDown
 	sharedView.setUint8(1, event.button);
 	pointerClickChannel.send(sharedBytes.subarray(0, 2));
@@ -251,10 +269,34 @@ function onKeyButtonEvent(isDown, event) {
 		return;
 	}
 
+	const key = codeMap[event.code];
+	if (isDown) heldKeys.add(key);
+	else heldKeys.delete(key);
+
 	sharedView.setUint8(0, isDown ? 1 : 0); // isDown
-	sharedView.setUint8(1, codeMap[event.code]);
+	sharedView.setUint8(1, key);
 
 	keyboardTypeChannel.send(sharedBytes.subarray(0, 2));
+}
+
+function releaseHeldInputs() {
+	for (const button of heldButtons) {
+		if (pointerClickChannel?.readyState === "open") {
+			sharedView.setUint8(0, 0);
+			sharedView.setUint8(1, button);
+			pointerClickChannel.send(sharedBytes.subarray(0, 2));
+		}
+	}
+	heldButtons.clear();
+
+	for (const key of heldKeys) {
+		if (keyboardTypeChannel?.readyState === "open") {
+			sharedView.setUint8(0, 0);
+			sharedView.setUint8(1, key);
+			keyboardTypeChannel.send(sharedBytes.subarray(0, 2));
+		}
+	}
+	heldKeys.clear();
 }
 
 function onScroll(event) {

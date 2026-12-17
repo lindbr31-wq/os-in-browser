@@ -18,6 +18,8 @@ export default class ServerPeer extends RTCPeerConnection {
 	};
 
 	static #CurrentConnection = null;
+	static #HeldMouseButtons = new Set();
+	static #HeldKeys = new Set();
 
 	signalingWs = null;
 	#remoteDescriptionReady = Promise.withResolvers();
@@ -37,7 +39,10 @@ export default class ServerPeer extends RTCPeerConnection {
 
 		this.signalingWs.addEventListener(
 			"close",
-			() => clearInterval(pingInterval)
+			() => {
+				clearInterval(pingInterval);
+				this.close();
+			}
 		);
 
 		this.signalingWs.addEventListener(
@@ -57,7 +62,22 @@ export default class ServerPeer extends RTCPeerConnection {
 
 		this.#initializeDataChannels();
 
-		tracks.forEach((track) => this.addTrack(track, stream));
+		tracks.forEach((track) => {
+			const sender = this.addTrack(track, stream);
+			if (track.kind === "video") {
+				track.contentHint = "motion";
+				const parameters = sender.getParameters();
+				parameters.degradationPreference = "maintain-framerate";
+				for (const encoding of parameters.encodings) {
+					// Keep the live desktop stream from building a large send queue.
+					encoding.maxBitrate = 6_000_000;
+					encoding.maxFramerate = 60;
+				}
+				sender.setParameters(parameters).catch((error) => {
+					console.warn("Could not set low-latency video parameters:", error);
+				});
+			}
+		});
 	}
 
 	#initializeDataChannels() {
@@ -137,6 +157,14 @@ export default class ServerPeer extends RTCPeerConnection {
 				signalingWs.close();
 
 				if (ServerPeer.#CurrentConnection === this) {
+					for (const button of ServerPeer.#HeldMouseButtons) {
+						nativeApis.setMouseButton(button, false);
+					}
+					for (const key of ServerPeer.#HeldKeys) {
+						nativeApis.setKeyboardKey(key, false);
+					}
+					ServerPeer.#HeldMouseButtons.clear();
+					ServerPeer.#HeldKeys.clear();
 					nativeApis.stopClipboardWatch();
 					ServerPeer.#CurrentConnection = null;
 				}
@@ -275,6 +303,9 @@ export default class ServerPeer extends RTCPeerConnection {
 		const isDown = view.getUint8(0) === 1;
 		const button = view.getUint8(1);
 
+		if (isDown) ServerPeer.#HeldMouseButtons.add(button);
+		else ServerPeer.#HeldMouseButtons.delete(button);
+
 		nativeApis.setMouseButton(
 			button,
 			isDown
@@ -286,6 +317,9 @@ export default class ServerPeer extends RTCPeerConnection {
 
 		const isDown = view.getUint8(0) === 1;
 		const key = view.getUint8(1);
+
+		if (isDown) ServerPeer.#HeldKeys.add(key);
+		else ServerPeer.#HeldKeys.delete(key);
 
 		nativeApis.setKeyboardKey(
 			key,
