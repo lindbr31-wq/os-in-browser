@@ -2,7 +2,10 @@ const nativeApis = require("native-apis");
 const { clipboard } = require("electron"); // navigator.clipboard requires document focus, and electron 44.0.0 removed the clipboard module in the renderer. Really gotta put clipboard read and write in native-apis module instead. . .
 
 const stream = await navigator.mediaDevices.getDisplayMedia({
-	video: { cursor: "never" },
+	video: {
+		cursor: "never",
+		frameRate: { ideal: 60, max: 60 }
+	},
 	audio: { // true
 		suppressLocalAudioPlayback: false
 	}
@@ -18,6 +21,8 @@ export default class ServerPeer extends RTCPeerConnection {
 	};
 
 	static #CurrentConnection = null;
+	static #HeldMouseButtons = new Set();
+	static #HeldKeys = new Set();
 
 	signalingWs = null;
 	#remoteDescriptionReady = Promise.withResolvers();
@@ -37,7 +42,10 @@ export default class ServerPeer extends RTCPeerConnection {
 
 		this.signalingWs.addEventListener(
 			"close",
-			() => clearInterval(pingInterval)
+			() => {
+				clearInterval(pingInterval);
+				this.close();
+			}
 		);
 
 		this.signalingWs.addEventListener(
@@ -57,7 +65,17 @@ export default class ServerPeer extends RTCPeerConnection {
 
 		this.#initializeDataChannels();
 
-		tracks.forEach((track) => this.addTrack(track, stream));
+		tracks.forEach((track) => {
+			const sender = this.addTrack(track, stream);
+			if (track.kind === "video") {
+				track.contentHint = "motion";
+				const parameters = sender.getParameters();
+				parameters.degradationPreference = "maintain-framerate";
+				sender.setParameters(parameters).catch((error) => {
+					console.warn("Could not set low-latency video parameters:", error);
+				});
+			}
+		});
 	}
 
 	#initializeDataChannels() {
@@ -137,6 +155,14 @@ export default class ServerPeer extends RTCPeerConnection {
 				signalingWs.close();
 
 				if (ServerPeer.#CurrentConnection === this) {
+					for (const button of ServerPeer.#HeldMouseButtons) {
+						nativeApis.setMouseButton(button, false);
+					}
+					for (const key of ServerPeer.#HeldKeys) {
+						nativeApis.setKeyboardKey(key, false);
+					}
+					ServerPeer.#HeldMouseButtons.clear();
+					ServerPeer.#HeldKeys.clear();
 					nativeApis.stopClipboardWatch();
 					ServerPeer.#CurrentConnection = null;
 				}
@@ -275,6 +301,9 @@ export default class ServerPeer extends RTCPeerConnection {
 		const isDown = view.getUint8(0) === 1;
 		const button = view.getUint8(1);
 
+		if (isDown) ServerPeer.#HeldMouseButtons.add(button);
+		else ServerPeer.#HeldMouseButtons.delete(button);
+
 		nativeApis.setMouseButton(
 			button,
 			isDown
@@ -286,6 +315,9 @@ export default class ServerPeer extends RTCPeerConnection {
 
 		const isDown = view.getUint8(0) === 1;
 		const key = view.getUint8(1);
+
+		if (isDown) ServerPeer.#HeldKeys.add(key);
+		else ServerPeer.#HeldKeys.delete(key);
 
 		nativeApis.setKeyboardKey(
 			key,
